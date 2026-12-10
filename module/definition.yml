@@ -1,7 +1,7 @@
 name: smarter-pathing
 display-name: Smarter Pathing
 type: module
-version: 1.0.7
+version: 1.0.8
 author: Monsterfish & Krarilotus
 dependencies:
   map-extensions: ^1.0.0

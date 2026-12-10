@@ -34,13 +34,15 @@
      ticks for ever, and the worker never goes back to work. Such a worker is stopped where
      it stands; it picks another building, or the game ends the break if its time is up.
 
-  5. Workers on their job don't get stuck either (workersJobsUnstuck). The same endless retry
-     happens on a job's way (to the workplace, a stockpile, the granary ...): processUnitMove
-     only checks the areas, which are rebuilt at most every 200 ticks and can say "reachable"
-     while the route search keeps failing. After GIVE_UP failed searches in a row for the
-     same destination, the worker gets the game's own answer for a worker that cannot reach
-     its work: it fades out (state 0x6E) and the building takes on a new worker, who sets
-     out from the campfire with fresh routes.
+  5. Workers on their way to work don't get stuck either (workersJobsUnstuck). The same
+     endless retry happens there: processUnitMove only checks the areas, which are rebuilt at
+     most every 200 ticks and can say "reachable" while the route search keeps failing. After
+     GIVE_UP failed searches in a row for the workplace, the worker gets the game's own answer
+     for a worker that cannot reach its work: it fades out (state 0x6E) and the building takes
+     on a new worker, who sets out from the campfire with fresh routes. On other ways (goods
+     to the armoury, a stockpile ...) the worker waits and retries until the way opens: the
+     game's retry stays, and where the game would fade him out because his route end turned
+     unwalkable or out of reach (a wall on the armoury entrance), he takes that retry too.
 
   6. Failed routes don't rebuild the whole map every time (rebuildLimit). When
      traceAndCommitPathPlan cannot walk a found route back (a spot whose path links only go one
@@ -113,6 +115,13 @@ local RESTING_IDLE_OPERAND = 19
 -- pop ebp / mov word [eax], 0x28 (try again in 40 ticks) ...
 local AOB_ROUTE_FAILED = "8B 44 24 14 5F 5E 5D 66 C7 00 28 00 33 C0 5B 83 C4 08 C2 08 00"
 local ROUTE_FAILED_SIZE = 5
+-- processUnitMove, before that search: a route end that is unwalkable or out of the unit's
+-- reach fades the unit out: cmp word [edi+esi+0x8D4], 0x6E / je / mov word [edi+esi+0x8D4],
+-- 0x6E (10 bytes, at +11) / mov word [edi+esi+0x8DC], 0 / pop edi ... ret 8.
+local AOB_ROUTE_LOST = "66 83 BC 37 D4 08 00 00 6E 74 ? 66 C7 84 37 D4 08 00 00 6E 00 "
+  .. "66 C7 84 37 DC 08 00 00 00 00 5F 5E 5D 33 C0 5B 83 C4 08 C2 08 00"
+local ROUTE_LOST_FADE = 11
+local ROUTE_LOST_SIZE = 10
 -- Unit types with a job that walk between buildings: woodcutter, fletcher, hunter, quarry
 -- mason, quarry worker, ox, pitchman, the four farmers, miller, baker, brewer, pole turner,
 -- blacksmith, armourer, tanner, iron miner and his fetcher, priest, healer, innkeeper.
@@ -140,6 +149,7 @@ local WORKER_FIELDS = {
   U_IDLE = 0x30A, U_TARGET = 0x30E,     -- break ticks so far, and how long it may last
   U_DEST_NEEDED = 0x374,                -- 0 while walking to the break building
   U_RETRY = 0x3F4,                      -- ticks until a failed route is tried again
+  U_WORK = 0x33A,                       -- workplace tile (x, y), set when the worker is assigned
 }
 local U_IDLE = WORKER_FIELDS.U_IDLE
 
@@ -306,17 +316,20 @@ local function enable(self, config)
   if setting(config, "workersJobsUnstuck") then
     install("Workers getting unstuck on jobs", function()
       local site = scan(AOB_ROUTE_FAILED, "processUnitMove's failed route search")
+      local lost = scan(AOB_ROUTE_LOST, "processUnitMove's lost route end") + ROUTE_LOST_FADE
       local data = core.allocate(TYPE_COUNT + MAX_UNITS * 5, true)
       local jobWorkers = data
       for _, unitType in ipairs(JOB_WORKER_TYPES) do
         core.writeByte(jobWorkers + unitType, 1)
       end
-      jumpTo(site, assemble(templates.jobGiveUp, {
+      local values = {
         UNITS_FROM_STATE = UNITS_FROM_STATE,
         U_TYPE = U_TYPE,
         U_STATE = U_STATE,
         U_TICKS = U_TICKS,
         U_DEST_TILE = WORKER_FIELDS.U_DEST_TILE,
+        U_DEST_X = U_DEST_X,
+        U_WORK = WORKER_FIELDS.U_WORK,
         TYPE_COUNT = TYPE_COUNT,
         JOB_WORKERS = jobWorkers,
         STATE_BREAK = STATE_BREAK,
@@ -326,7 +339,11 @@ local function enable(self, config)
         FAIL_COUNTS = data + TYPE_COUNT + MAX_UNITS * 4,
         GIVE_UP = GIVE_UP,
         RESUME = site + ROUTE_FAILED_SIZE,
-      }), ROUTE_FAILED_SIZE)
+      }
+      jumpTo(site, assemble(templates.jobGiveUp, values), ROUTE_FAILED_SIZE)
+      values.RESUME = lost + ROUTE_LOST_SIZE
+      values.RETRY = site
+      jumpTo(lost, assemble(templates.jobWait, values), ROUTE_LOST_SIZE)
       failures = data + TYPE_COUNT
     end)
   end
