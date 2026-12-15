@@ -1,7 +1,7 @@
 name: smarter-pathing-vanilla
 display-name: Smarter Pathing Vanilla
 author: Monsterfish
-version: 1.0.0
+version: 1.0.8
 type: plugin
 game:
 - SHC==1.41
@@ -17,4 +17,4 @@ meta:
 dependencies:
   framework: ^3.0.7
   frontend: '>=1.0.17'
-  smarter-pathing: ^1.0.6
+  smarter-pathing: ^1.0.8

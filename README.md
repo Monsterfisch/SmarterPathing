@@ -64,11 +64,14 @@ and `smarter-pathing.shortcutSavingPercent` (25) for the minimum saving from cli
   blocked and whose new search failed waits in `processUnitMove` (unit `+0x3F4`) and retries
   for ever. Hooked at its start: such a worker is stopped as if it had arrived, and picks
   another building unless its break time (`+0x30A` vs `+0x30E`) is up.
-* Workers on their job: the same endless retry happens on job routes, because
+* Workers on their way to work: the same endless retry happens there, because
   `processUnitMove` only checks areas (rebuilt at most every 200 ticks) before its new search.
-  Hooked where that search has failed: a job worker failing 5 times in a row for the same
-  destination tile gets state 0x6E (fade out), the game's own answer for a worker whose
-  destination area can't be reached, and the building takes on a new worker.
+  Hooked where that search has failed: a job worker failing 5 times in a row for its
+  workplace tile (unit `+0x33A/+0x33C`, set when it is assigned) gets state 0x6E (fade out),
+  the game's own answer for a worker that can't reach its work, and the building takes on a
+  new worker. Other ways, such as goods to a blocked armoury, keep the game's retry. Before
+  that search, `processUnitMove` fades a unit out when its route end turned unwalkable or out of
+  reach (a wall on the entrance tile); a job worker on another way takes the retry there too.
 * Quarry stockpiles: `aggressiveStanceTargetBuildingAtRange` passes over enemy building types
   whose byte in a type table is 0. The stockpile (10) is 0, the quarry stockpile (21) was 1;
   it is set to 0.
